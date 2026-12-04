@@ -5,7 +5,7 @@ on: push
 env:
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   MAC_CODESIGN_EMAIL: ${{ secrets.MAC_CODESIGN_EMAIL }}
-  MAC_CODESIGN_IDENTITY: ${{ secrets.MAC_CODESIGN_IDENTITY }}
+  MAC_CODESIGN_IDENTITY: ${{ github.ref == 'refs/heads/main' && secrets.MAC_CODESIGN_IDENTITY || '' }}
   MAC_CODESIGN_KEYCHAIN: "/Users/runner/travis.keychain"
   MAC_CODESIGN_KEYCHAIN_PASSWORD: "travis"
   MAC_CODESIGN_PASSWORD: ${{ secrets.MAC_CODESIGN_PASSWORD }}
@@ -35,8 +35,7 @@ jobs:
               debug_flags: "-DCMAKE_BUILD_TYPE=Debug",
               release_flags: "-DCMAKE_BUILD_TYPE=Release",
               build_flags: "",
-              dependencies: "choco install -y ninja",
-              pre_build: ""
+              dependencies: "choco install -y ninja"
             }
           - {
               name: "Ubuntu (clang)",
@@ -58,8 +57,7 @@ jobs:
                              chmod +x ./llvm.sh ; \
                              sudo ./llvm.sh ; \
                              sudo apt update ; \
-                             sudo apt install ninja-build clang-18 lld-18 libc++-18-dev libc++1-18 libc++abi1-18 libc++abi-18-dev",
-              pre_build: ""
+                             sudo apt install ninja-build clang-18 lld-18 libc++-18-dev libc++1-18 libc++abi1-18 libc++abi-18-dev"
             }
           # - {
           #     name: "Ubuntu (GCC)",
@@ -74,18 +72,16 @@ jobs:
           #                    sudo apt install lsb-release wget software-properties-common ; \
           #                    sudo add-apt-repository ppa:ubuntu-toolchain-r/test ; \
           #                    sudo apt update ; \
-          #                    sudo apt install ninja-build gcc-13 g++-13",
-          #     pre_build: ""
+          #                    sudo apt install ninja-build gcc-13 g++-13"
           #   }
           - {
               name: "macOS",
-              os: macos-13,
+              os: xcode-27,
               triple: "macos-clang-x86_64",
               common_flags: "",
               debug_flags: "-DCMAKE_BUILD_TYPE=Debug",
               release_flags: "-DCMAKE_BUILD_TYPE=Release",
-              build_flags: "",
-              pre_build: "sudo xcode-select -s /Applications/Xcode_15.0.app"
+              build_flags: ""
             }
 
     steps:
@@ -115,7 +111,7 @@ jobs:
   
       - name: Setup Codesigning
         shell: bash
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && github.ref == 'refs/heads/main'
         run: |
           set +x
 
@@ -136,8 +132,6 @@ jobs:
           if [[ "${{ matrix.config.path }}" != "" ]]; then
             export PATH=${{ matrix.config.path }}:$PATH
           fi
-
-          ${{ matrix.config.pre_build }}
 
           cmake -S $PWD -B $BUILD_DIR \
             -DLEAPSDK_PATH="$PWD/LeapSDK" \
@@ -160,8 +154,6 @@ jobs:
             export PATH=${{ matrix.config.path }}:$PATH
           fi
 
-          ${{ matrix.config.pre_build }}
-
           cmake -S $PWD -B $BUILD_DIR \
             -DCMAKE_BUILD_WITH_INSTALL_RPATH=1 \
             -DLEAPSDK_PATH="$PWD/LeapSDK" \
@@ -174,6 +166,15 @@ jobs:
             ${{ matrix.config.release_flags }}
 
           cmake --build $BUILD_DIR -- ${{ matrix.config.build_flags }}
+
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            for binary in UltraLeap-max/UltraLeap/externals/ultraleap.mxo/Contents/MacOS/ultraleap \
+                          UltraLeap-max/UltraLeap/support/libLeapC.5.dylib \
+                          UltraLeap-pd/UltraLeap/ultraleap.pd_darwin \
+                          UltraLeap-pd/UltraLeap/libLeapC.5.dylib; do
+              lipo "$binary" -verify_arch x86_64 arm64
+            done
+          fi
 
           cmake -E tar cf "$PWD/UltraLeap-max-${{ matrix.config.triple }}.zip" --format=zip -- "$PWD/UltraLeap-max" || true
           cmake -E tar cf "$PWD/UltraLeap-pd-${{ matrix.config.triple }}.zip" --format=zip -- "$PWD/UltraLeap-pd" || true
@@ -194,6 +195,7 @@ jobs:
             UltraLeap-pd-*.zip
   release:
     name: Release
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     needs: build
     steps:
